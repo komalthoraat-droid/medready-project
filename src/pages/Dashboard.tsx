@@ -1,40 +1,84 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Search, HeartPulse, PhoneCall, Wind, Heart, Droplet, CheckCircle2, AlertCircle, XCircle } from "lucide-react";
 import { useLanguage } from "../context/LanguageContext";
+import { supabase } from "../lib/supabase";
 
-const emergencyHospitals = [
-    {
-        id: 1,
-        name: "Apollo Hospitals",
-        distance: "3.2 km away",
-        status: "dash.er.status.critical",
-        oxygen: 45,
-        ventilators: 12,
-        bloodStatus: {
-            "A+": "success", "B+": "success", "O+": "warning", "AB+": "success",
-            "A-": "destructive", "B-": "warning", "O-": "destructive", "AB-": "success"
-        }
-    },
-    {
-        id: 2,
-        name: "Safdarjung Hospital",
-        distance: "9.8 km away",
-        status: "dash.er.status.capacity",
-        oxygen: 5,
-        ventilators: 0,
-        bloodStatus: {
-            "A+": "warning", "B+": "success", "O+": "destructive", "AB+": "warning",
-            "A-": "destructive", "B-": "destructive", "O-": "destructive", "AB-": "destructive"
-        }
-    }
-];
+interface HospitalData {
+    id: string;
+    name: string;
+    distance: string;
+    status: string;
+    oxygen: number;
+    ventilators: number;
+    bloodStatus: Record<string, string>;
+}
 
 export default function Dashboard() {
     const { t } = useLanguage();
     const [symptom, setSymptom] = useState("");
     const navigate = useNavigate();
     const [filter, setFilter] = useState<"ALL" | "SERIOUS">("ALL");
+    const [hospitals, setHospitals] = useState<HospitalData[]>([]);
+    const [loading, setLoading] = useState(true);
+
+    useEffect(() => {
+        const fetchHospitals = async () => {
+            setLoading(true);
+            try {
+                const { data: hospData, error: hospError } = await supabase
+                    .from('hospitals')
+                    .select(`
+                        id, 
+                        name, 
+                        distance_from_user, 
+                        readiness_score,
+                        hospital_resources(resource_type, available),
+                        blood_inventory(blood_type, status)
+                    `);
+
+                if (hospError) throw hospError;
+
+                const mappedHospitals: HospitalData[] = (hospData as any[]).map((h) => {
+                    const oxygen = h.hospital_resources?.find((r: any) => r.resource_type === 'oxygen')?.available || 0;
+                    const ventilators = h.hospital_resources?.find((r: any) => r.resource_type === 'ventilators')?.available || 0;
+                    
+                    const bloodStatus: Record<string, string> = {};
+                    h.blood_inventory?.forEach((b: any) => {
+                        bloodStatus[b.blood_type] = b.status;
+                    });
+
+                    return {
+                        id: h.id,
+                        name: h.name,
+                        distance: `${h.distance_from_user} km away`,
+                        status: h.readiness_score > 80 ? "dash.er.status.critical" : "dash.er.status.capacity",
+                        oxygen,
+                        ventilators,
+                        bloodStatus
+                    };
+                });
+
+                setHospitals(mappedHospitals);
+            } catch (error) {
+                console.error("Error fetching hospitals:", error);
+            } finally {
+                setLoading(false);
+            }
+        };
+
+        fetchHospitals();
+
+        // Real-time subscription
+        const channels = supabase.channel('hospital-updates')
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'hospital_resources' }, fetchHospitals)
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'blood_inventory' }, fetchHospitals)
+            .subscribe();
+
+        return () => {
+            supabase.removeChannel(channels);
+        };
+    }, []);
 
     const handleSearch = () => {
         if (!symptom.trim()) return;
@@ -122,74 +166,84 @@ export default function Dashboard() {
                 </div>
 
                 <div className="space-y-6">
-                    {emergencyHospitals.map((hospital) => (
-                        <div key={hospital.id} className="bg-card rounded-[28px] p-7 md:p-9 border border-white/[0.04] shadow-2xl relative transition-colors hover:border-primary/10">
+                    {loading ? (
+                        <div className="text-center py-20 text-muted-foreground animate-pulse">
+                            Loading emergency resources...
+                        </div>
+                    ) : hospitals.length === 0 ? (
+                        <div className="text-center py-20 text-muted-foreground">
+                            No hospitals found.
+                        </div>
+                    ) : (
+                        hospitals.map((hospital) => (
+                            <div key={hospital.id} className="bg-card rounded-[28px] p-7 md:p-9 border border-white/[0.04] shadow-2xl relative transition-colors hover:border-primary/10">
 
-                            <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-8 gap-4">
-                                <div>
-                                    <div className="flex items-center gap-4 mb-2">
-                                        <h3 className="text-[26px] font-bold font-heading text-white">{hospital.name}</h3>
-                                        <span className={`px-4 py-1.5 text-xs font-bold tracking-wider rounded-full border ${hospital.status === "dash.er.status.critical"
-                                            ? "bg-[#032418] border-[#044D30] text-[#00E676]"
-                                            : "bg-[#2A060C] border-[#5E0C1B] text-[#FF3366]"
-                                            }`}>
-                                            {t(hospital.status)}
-                                        </span>
+                                <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-8 gap-4">
+                                    <div>
+                                        <div className="flex items-center gap-4 mb-2">
+                                            <h3 className="text-[26px] font-bold font-heading text-white">{hospital.name}</h3>
+                                            <span className={`px-4 py-1.5 text-xs font-bold tracking-wider rounded-full border ${hospital.status === "dash.er.status.critical"
+                                                ? "bg-[#032418] border-[#044D30] text-[#00E676]"
+                                                : "bg-[#2A060C] border-[#5E0C1B] text-[#FF3366]"
+                                                }`}>
+                                                {t(hospital.status)}
+                                            </span>
+                                        </div>
+                                        <p className="text-muted-foreground font-medium text-[15px]">{hospital.distance}</p>
                                     </div>
-                                    <p className="text-muted-foreground font-medium text-[15px]">{hospital.distance}</p>
+
+                                    <button className="flex items-center gap-2 bg-[#00E5FF]/10 hover:bg-[#00E5FF]/20 text-primary px-8 py-3.5 rounded-full border border-primary/20 font-bold transition-all w-full md:w-auto justify-center">
+                                        <PhoneCall className="w-5 h-5" /> {t('dash.er.call')}
+                                    </button>
                                 </div>
 
-                                <button className="flex items-center gap-2 bg-[#00E5FF]/10 hover:bg-[#00E5FF]/20 text-primary px-8 py-3.5 rounded-full border border-primary/20 font-bold transition-all w-full md:w-auto justify-center">
-                                    <PhoneCall className="w-5 h-5" /> {t('dash.er.call')}
-                                </button>
-                            </div>
-
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-5 mb-8">
-                                <div className="bg-[#161920] rounded-[20px] p-6 border border-white/[0.02]">
-                                    <div className="flex items-center gap-3 text-muted-foreground font-semibold mb-4 text-base">
-                                        <Wind className="w-6 h-6 text-primary" /> {t('dash.er.oxygen')}
-                                    </div>
-                                    <div className={`inline-flex items-center gap-2 px-4 py-1.5 rounded-full text-base font-bold border ${hospital.oxygen > 30 ? "bg-[#032418] border-[#044D30] text-[#00E676]" :
-                                        hospital.oxygen > 0 ? "bg-[#261E01] border-[#523F01] text-[#FFB020]" :
-                                            "bg-[#2A060C] border-[#5E0C1B] text-[#FF3366]"
-                                        }`}>
-                                        {hospital.oxygen > 30 ? <CheckCircle2 className="w-5 h-5" /> : hospital.oxygen > 0 ? <AlertCircle className="w-5 h-5" /> : <XCircle className="w-5 h-5" />}
-                                        {hospital.oxygen} {t('dash.er.validated')}
-                                    </div>
-                                </div>
-
-                                <div className="bg-[#161920] rounded-[20px] p-6 border border-white/[0.02]">
-                                    <div className="flex items-center gap-3 text-muted-foreground font-semibold mb-4 text-base">
-                                        <Heart className="w-6 h-6 text-primary" /> {t('dash.er.vents')}
-                                    </div>
-                                    <div className={`inline-flex items-center gap-2 px-4 py-1.5 rounded-full text-base font-bold border ${hospital.ventilators > 10 ? "bg-[#032418] border-[#044D30] text-[#00E676]" :
-                                        hospital.ventilators > 0 ? "bg-[#261E01] border-[#523F01] text-[#FFB020]" :
-                                            "bg-[#2A060C] border-[#5E0C1B] text-[#FF3366]"
-                                        }`}>
-                                        {hospital.ventilators > 10 ? <CheckCircle2 className="w-5 h-5" /> : hospital.ventilators > 0 ? <AlertCircle className="w-5 h-5" /> : <XCircle className="w-5 h-5" />}
-                                        {hospital.ventilators} {t('dash.er.available')}
-                                    </div>
-                                </div>
-                            </div>
-
-                            <div>
-                                <div className="flex items-center gap-2 text-muted-foreground font-medium mb-4 text-[15px]">
-                                    <Droplet className="w-5 h-5 text-[#FF3366]" /> {t('dash.er.blood')}
-                                </div>
-                                <div className="flex flex-wrap gap-2.5">
-                                    {Object.entries(hospital.bloodStatus).map(([blood, status_key]) => (
-                                        <div key={blood} className={`w-[60px] py-2.5 flex items-center justify-center rounded-xl text-sm font-bold border transition-colors ${status_key === "success" ? "bg-[#032418] border-[#044D30] text-[#00E676]" :
-                                            status_key === "warning" ? "bg-[#261E01] border-[#523F01] text-[#FFB020]" :
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-5 mb-8">
+                                    <div className="bg-[#161920] rounded-[20px] p-6 border border-white/[0.02]">
+                                        <div className="flex items-center gap-3 text-muted-foreground font-semibold mb-4 text-base">
+                                            <Wind className="w-6 h-6 text-primary" /> {t('dash.er.oxygen')}
+                                        </div>
+                                        <div className={`inline-flex items-center gap-2 px-4 py-1.5 rounded-full text-base font-bold border ${hospital.oxygen > 30 ? "bg-[#032418] border-[#044D30] text-[#00E676]" :
+                                            hospital.oxygen > 0 ? "bg-[#261E01] border-[#523F01] text-[#FFB020]" :
                                                 "bg-[#2A060C] border-[#5E0C1B] text-[#FF3366]"
                                             }`}>
-                                            {blood}
+                                            {hospital.oxygen > 30 ? <CheckCircle2 className="w-5 h-5" /> : hospital.oxygen > 0 ? <AlertCircle className="w-5 h-5" /> : <XCircle className="w-5 h-5" />}
+                                            {hospital.oxygen} {t('dash.er.validated')}
                                         </div>
-                                    ))}
-                                </div>
-                            </div>
+                                    </div>
 
-                        </div>
-                    ))}
+                                    <div className="bg-[#161920] rounded-[20px] p-6 border border-white/[0.02]">
+                                        <div className="flex items-center gap-3 text-muted-foreground font-semibold mb-4 text-base">
+                                            <Heart className="w-6 h-6 text-primary" /> {t('dash.er.vents')}
+                                        </div>
+                                        <div className={`inline-flex items-center gap-2 px-4 py-1.5 rounded-full text-base font-bold border ${hospital.ventilators > 10 ? "bg-[#032418] border-[#044D30] text-[#00E676]" :
+                                            hospital.ventilators > 0 ? "bg-[#261E01] border-[#523F01] text-[#FFB020]" :
+                                                "bg-[#2A060C] border-[#5E0C1B] text-[#FF3366]"
+                                            }`}>
+                                            {hospital.ventilators > 10 ? <CheckCircle2 className="w-5 h-5" /> : hospital.ventilators > 0 ? <AlertCircle className="w-5 h-5" /> : <XCircle className="w-5 h-5" />}
+                                            {hospital.ventilators} {t('dash.er.available')}
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div>
+                                    <div className="flex items-center gap-2 text-muted-foreground font-medium mb-4 text-[15px]">
+                                        <Droplet className="w-5 h-5 text-[#FF3366]" /> {t('dash.er.blood')}
+                                    </div>
+                                    <div className="flex flex-wrap gap-2.5">
+                                        {Object.entries(hospital.bloodStatus).map(([blood, status_key]) => (
+                                            <div key={blood} className={`w-[60px] py-2.5 flex items-center justify-center rounded-xl text-sm font-bold border transition-colors ${status_key === "success" ? "bg-[#032418] border-[#044D30] text-[#00E676]" :
+                                                status_key === "warning" ? "bg-[#261E01] border-[#523F01] text-[#FFB020]" :
+                                                    "bg-[#2A060C] border-[#5E0C1B] text-[#FF3366]"
+                                                }`}>
+                                                {blood}
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+
+                            </div>
+                        ))
+                    )}
                 </div>
             </section>
 

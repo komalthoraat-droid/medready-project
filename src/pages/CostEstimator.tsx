@@ -1,14 +1,7 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Calculator, MapPin, Building, AlertTriangle, AlertCircle, Star, Target, Info } from "lucide-react";
 import { useLanguage } from "../context/LanguageContext";
-
-// Mock Database of Providers
-const hospitalDB = [
-    { id: 1, name: "Apollo Hospitals", tier: "Corporate", baseMultiplier: 1.5, location: "Local South Tier", distance: "3.2 km", rating: 4.8, strengths: ["High procedure volume", "Cardiac specialization"] },
-    { id: 2, name: "AIIMS Delhi", tier: "Govt", baseMultiplier: 0.3, location: "City Center", distance: "12.1 km", rating: 4.6, strengths: ["Super-specialty", "Research facility"] },
-    { id: 3, name: "Tata Memorial", tier: "Trust", baseMultiplier: 0.8, location: "Extended Zone", distance: "8.5 km", rating: 4.7, strengths: ["Oncology excellence", "Affordable care"] },
-    { id: 4, name: "Fortis Healthcare", tier: "Corporate", baseMultiplier: 1.3, location: "Local South Tier", distance: "5.7 km", rating: 4.4, strengths: ["Quick admission", "Premium facilities"] },
-];
+import { supabase } from "../lib/supabase";
 
 // NLP Simulation: Maps symptom text to standard base procedures
 const parseProcedureBase = (query: string) => {
@@ -29,44 +22,75 @@ export default function ComparativeCostEstimator() {
     const [budget, setBudget] = useState("");
     const [results, setResults] = useState<any[]>([]);
     const [analyzed, setAnalyzed] = useState(false);
+    const [loading, setLoading] = useState(false);
 
-    const handleCompare = (e: React.FormEvent) => {
+    const handleCompare = async (e: React.FormEvent) => {
         e.preventDefault();
+        setLoading(true);
         setAnalyzed(true);
 
-        const proc = parseProcedureBase(query || "chest pain");
-        const isHighRisk = parseInt(age || "0") > 60 || comorbidities.length > 0;
-        const userBudget = parseInt(budget || "9999999");
+        try {
+            const proc = parseProcedureBase(query || "chest pain");
+            const isHighRisk = parseInt(age || "0") > 60 || comorbidities.length > 0;
+            const userBudget = parseInt(budget || "9999999");
 
-        const mapped = hospitalDB.map(hosp => {
-            const procCost = proc.base * hosp.baseMultiplier;
-            const room = 8000 * proc.days * hosp.baseMultiplier;
-            const diag = 5000 * hosp.baseMultiplier;
-            const pharma = 4000 * hosp.baseMultiplier;
-            const contingency = isHighRisk ? (procCost * 0.25) : 0;
-            const total = procCost + room + diag + pharma + contingency;
+            // Fetch real DB costs if available, else use NLP base
+            const { data: costData } = await supabase
+                .from('treatment_costs')
+                .select('*')
+                .ilike('treatment_name', `%${proc.name}%`)
+                .limit(1)
+                .single();
 
-            // Confidence Math
-            const confidenceScore = Math.floor(Math.random() * (95 - 78 + 1)) + 78;
+            const baseCost = costData ? costData.min_cost : proc.base;
 
-            // Dynamic Notes matching Spec
-            const clinicalNotes = [];
-            if (isHighRisk && comorbidities) clinicalNotes.push(`${comorbidities} significantly scales predictive ICU utilization modeling.`);
-            if (hosp.tier === 'Corporate') clinicalNotes.push("Corporate modifier dynamically applies standard premium hospitality variance.");
+            // Fetch all hospitals to compare
+            const { data: hospitals } = await supabase
+                .from('hospitals')
+                .select('*');
 
-            return {
-                ...hosp,
-                procedure: proc.name,
-                days: proc.days,
-                details: { procCost, room, diag, pharma, contingency },
-                total,
-                overBudget: total > userBudget,
-                confidenceScore,
-                clinicalNotes
-            };
-        }).sort((a, b) => b.confidenceScore - a.confidenceScore); // Sort by Confidence descending as per spec
+            if (!hospitals) return;
 
-        setResults(mapped);
+            const mapped = hospitals.map(hosp => {
+                // Dynamic multiplier based on readiness/tier simulation
+                const multiplier = hosp.readiness_score > 90 ? 1.5 : hosp.readiness_score > 70 ? 1.2 : 0.6;
+                
+                const procCost = baseCost * multiplier;
+                const room = 8000 * proc.days * multiplier;
+                const diag = 5000 * multiplier;
+                const pharma = 4000 * multiplier;
+                const contingency = isHighRisk ? (procCost * 0.25) : 0;
+                const total = procCost + room + diag + pharma + contingency;
+
+                const confidenceScore = costData ? costData.confidence_score : 75;
+
+                const clinicalNotes = [];
+                if (isHighRisk && comorbidities) clinicalNotes.push(`${comorbidities} scales predictive ICU modeling.`);
+                if (multiplier > 1.2) clinicalNotes.push("Premium facility modifier applied to surgical overhead.");
+
+                return {
+                    id: hosp.id,
+                    name: hosp.name,
+                    tier: multiplier > 1.2 ? "Premium" : "Standard",
+                    distance: `${hosp.distance_from_user} km`,
+                    rating: 4.5,
+                    strengths: ["Network Hospital", "Verified Readiness"],
+                    procedure: proc.name,
+                    days: proc.days,
+                    details: { procCost, room, diag, pharma, contingency },
+                    total,
+                    overBudget: total > userBudget,
+                    confidenceScore,
+                    clinicalNotes
+                };
+            }).sort((a, b) => b.confidenceScore - a.confidenceScore);
+
+            setResults(mapped);
+        } catch (error) {
+            console.error("Estimation error:", error);
+        } finally {
+            setLoading(false);
+        }
     };
 
     const formatINR = (val: number) => `₹ ${Math.round(val).toLocaleString('en-IN')}`;
@@ -136,7 +160,13 @@ export default function ComparativeCostEstimator() {
 
                 {/* Results Area */}
                 <div className="lg:col-span-8 space-y-6">
-                    {!analyzed ? (
+                    {loading ? (
+                         <div className="h-full min-h-[400px] border border-dashed border-white/10 rounded-[28px] flex flex-col items-center justify-center text-center p-8 bg-[#0C0E12] animate-pulse">
+                            <Calculator className="w-12 h-12 text-primary mb-4" />
+                            <h3 className="text-lg font-bold text-white">Running AI Estimation...</h3>
+                            <p className="text-sm text-[#64748B] mt-2 max-w-sm">Mapping patient intent to regional clinical pathways</p>
+                        </div>
+                    ) : !analyzed ? (
                         <div className="h-full min-h-[400px] border border-dashed border-white/10 rounded-[28px] flex flex-col items-center justify-center text-center p-8 bg-[#0C0E12]">
                             <Calculator className="w-12 h-12 text-muted-foreground opacity-20 mb-4" />
                             <h3 className="text-lg font-bold text-muted-foreground">{t('est.res.wait.title')}</h3>

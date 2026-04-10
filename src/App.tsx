@@ -7,10 +7,13 @@ import CostEstimator from "./pages/CostEstimator";
 import HospitalResults from "./pages/HospitalResults";
 import Auth from "./pages/Auth";
 import { LanguageProvider } from "./context/LanguageContext";
+import { Toaster } from "sonner";
+import { useEffect } from "react";
 
 const App = () => (
   <LanguageProvider>
     <BrowserRouter>
+      <Toaster position="top-center" richColors />
       <Routes>
         <Route element={<AppLayout />}>
           <Route path="/" element={<Dashboard />} />

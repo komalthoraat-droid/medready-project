@@ -1,21 +1,62 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Droplet, Search, MapPin, CheckCircle2, XCircle } from "lucide-react";
+import { supabase } from "../lib/supabase";
 
 const BLoodTypes = ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"];
 
-const mockBloodBanks = [
-    { id: 1, name: "City Central Blood Bank", distance: "3.2 km", open: true, inventory: { "O+": true, "O-": false, "A+": true, "B+": true } },
-    { id: 2, name: "MetroCare Hospital Blood Center", distance: "5.1 km", open: true, inventory: { "O+": true, "O-": true, "A+": false, "B+": true } },
-    { id: 3, name: "Red Cross Community Bank", distance: "8.4 km", open: false, inventory: { "O+": false, "O-": false, "A+": true, "B-": true } },
-];
+interface BloodBankData {
+    id: string;
+    name: string;
+    distance: string;
+    open: boolean;
+    inventory: Record<string, boolean>;
+}
 
 export default function BloodBank() {
     const [selectedType, setSelectedType] = useState("O+");
     const [zipcode, setZipcode] = useState("");
+    const [results, setResults] = useState<BloodBankData[]>([]);
+    const [loading, setLoading] = useState(true);
 
-    const results = mockBloodBanks.filter(
-        (bank) => bank.inventory[selectedType as keyof typeof bank.inventory] === true
-    );
+    useEffect(() => {
+        const fetchBloodBanks = async () => {
+            setLoading(true);
+            try {
+                const { data, error } = await supabase
+                    .from('blood_inventory')
+                    .select(`
+                        blood_type,
+                        units,
+                        hospitals (
+                            id,
+                            name,
+                            distance_from_user,
+                            readiness_score
+                        )
+                    `)
+                    .eq('blood_type', selectedType)
+                    .gt('units', 0);
+
+                if (error) throw error;
+
+                const mapped: BloodBankData[] = (data as any[]).map((entry) => ({
+                    id: entry.hospitals.id,
+                    name: entry.hospitals.name,
+                    distance: `${entry.hospitals.distance_from_user} km`,
+                    open: entry.hospitals.readiness_score > 50,
+                    inventory: { [entry.blood_type]: true }
+                }));
+
+                setResults(mapped);
+            } catch (error) {
+                console.error("Error fetching blood inventory:", error);
+            } finally {
+                setLoading(false);
+            }
+        };
+
+        fetchBloodBanks();
+    }, [selectedType]);
 
     return (
         <div className="space-y-8 max-w-5xl mx-auto">
@@ -67,10 +108,15 @@ export default function BloodBank() {
 
             <div className="space-y-4 pt-4">
                 <h2 className="text-xl font-bold font-heading flex items-center gap-2">
-                    Available at {results.length} locations <span className="text-sm font-medium text-muted-foreground bg-secondary px-3 py-1 rounded-full">{selectedType}</span>
+                    {loading ? "Searching..." : `Available at ${results.length} locations`} 
+                    <span className="text-sm font-medium text-muted-foreground bg-secondary px-3 py-1 rounded-full">{selectedType}</span>
                 </h2>
 
-                {results.length > 0 ? (
+                {loading ? (
+                    <div className="text-center py-20 text-muted-foreground animate-pulse">
+                        Scanning network inventory...
+                    </div>
+                ) : results.length > 0 ? (
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                         {results.map((bank) => (
                             <div key={bank.id} className="bg-card border border-border hover:border-destructive/50 transition-colors rounded-2xl p-5 flex flex-col justify-between">

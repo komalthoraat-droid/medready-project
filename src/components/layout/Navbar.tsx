@@ -1,11 +1,33 @@
-import { useState } from 'react';
-import { NavLink } from 'react-router-dom';
-import { X, Droplet, DollarSign, Globe, AlertOctagon, LogIn } from 'lucide-react';
+import { useState, useEffect } from 'react';
+import { NavLink, useNavigate } from 'react-router-dom';
+import { X, Droplet, DollarSign, Globe, AlertOctagon, LogIn, LogOut, User } from 'lucide-react';
 import { useLanguage } from '../../context/LanguageContext';
+import { supabase } from '../../lib/supabase';
+import { Session } from '@supabase/supabase-js';
 
 export const Navbar = () => {
     const [isOpen, setIsOpen] = useState(false);
     const { lang, setLang, t } = useLanguage();
+    const [session, setSession] = useState<Session | null>(null);
+    const navigate = useNavigate();
+
+    useEffect(() => {
+        supabase.auth.getSession().then(({ data: { session } }) => {
+            setSession(session);
+        });
+
+        const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+            setSession(session);
+        });
+
+        return () => subscription.unsubscribe();
+    }, []);
+
+    const handleSignOut = async () => {
+        await supabase.auth.signOut();
+        setIsOpen(false);
+        navigate('/auth');
+    };
 
     type LanguageKey = 'en' | 'hi' | 'mr' | 'te' | 'ta';
 
@@ -32,7 +54,9 @@ export const Navbar = () => {
                     onClick={() => setIsOpen(true)}
                     className="flex items-center gap-2 text-[#00E5FF] hover:text-white transition-colors group"
                 >
-                    <span className="text-xs font-bold uppercase tracking-widest hidden sm:block opacity-70 group-hover:opacity-100">Menu</span>
+                    <span className="text-xs font-bold uppercase tracking-widest hidden sm:block opacity-70 group-hover:opacity-100">
+                        {session ? 'Dashboard' : 'Menu'}
+                    </span>
                     <div className="flex flex-col gap-[5px] p-2 rounded-xl border border-[#00E5FF]/30 bg-[#00E5FF]/10 hover:bg-[#00E5FF]/20 transition-all">
                         <span className="block w-5 h-0.5 bg-[#00E5FF] rounded-full" />
                         <span className="block w-5 h-0.5 bg-[#00E5FF] rounded-full" />
@@ -46,15 +70,27 @@ export const Navbar = () => {
                 <>
                     <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[110]" onClick={() => setIsOpen(false)} />
 
-                    <div className="fixed top-0 right-0 h-full w-[260px] bg-[#07080A] border-l border-white/[0.04] shadow-2xl z-[120] p-5 animate-in slide-in-from-right duration-300">
-                        <div className="flex justify-between items-center mb-8">
+                    <div className="fixed top-0 right-0 h-full w-[280px] bg-[#07080A] border-l border-white/[0.04] shadow-2xl z-[120] p-5 animate-in slide-in-from-right duration-300 flex flex-col">
+                        <div className="flex justify-between items-center mb-6">
                             <h3 className="text-lg font-bold text-white font-heading">Menu</h3>
                             <button onClick={() => setIsOpen(false)} className="text-muted-foreground hover:text-[#FF3366] transition-colors bg-white/5 p-2 rounded-full border border-white/10 hover:border-[#FF3366]/30">
                                 <X className="w-5 h-5" />
                             </button>
                         </div>
 
-                        <div className="space-y-6">
+                        {session && (
+                            <div className="mb-6 bg-primary/5 border border-primary/10 rounded-2xl p-4 flex items-center gap-3">
+                                <div className="w-10 h-10 rounded-full bg-primary/20 flex items-center justify-center text-primary">
+                                    <User className="w-5 h-5" />
+                                </div>
+                                <div className="overflow-hidden">
+                                    <p className="text-white text-sm font-bold truncate">{session.user.user_metadata?.full_name || 'Verified User'}</p>
+                                    <p className="text-muted-foreground text-[11px] truncate">{session.user.email}</p>
+                                </div>
+                            </div>
+                        )}
+
+                        <div className="space-y-6 flex-1 overflow-y-auto pr-2 custom-scrollbar">
                             {/* Lang */}
                             <div>
                                 <label className="text-xs font-bold text-muted-foreground uppercase tracking-widest mb-3 block">Language</label>
@@ -94,15 +130,21 @@ export const Navbar = () => {
                                     </NavLink>
                                 ))}
                             </div>
+                        </div>
 
-                            <hr className="border-white/5" />
-
-                            {/* Auth */}
-                            <div className="space-y-3 pt-2">
+                        <div className="pt-6 border-t border-white/5 mt-auto">
+                            {!session ? (
                                 <NavLink to="/auth" onClick={() => setIsOpen(false)} className="flex justify-center items-center gap-2 bg-[#00E5FF] hover:bg-[#00E5FF]/90 text-[#090A0C] px-4 py-4 rounded-full font-extrabold w-full shadow-[0_0_20px_rgba(0,229,255,0.2)] transition-all">
                                     <LogIn className="w-5 h-5" /> Sign In / Login
                                 </NavLink>
-                            </div>
+                            ) : (
+                                <button
+                                    onClick={handleSignOut}
+                                    className="flex justify-center items-center gap-2 bg-[#FF3366]/10 hover:bg-[#FF3366]/20 text-[#FF3366] border border-[#FF3366]/20 px-4 py-4 rounded-full font-extrabold w-full transition-all"
+                                >
+                                    <LogOut className="w-5 h-5" /> Sign Out
+                                </button>
+                            )}
                         </div>
                     </div>
                 </>

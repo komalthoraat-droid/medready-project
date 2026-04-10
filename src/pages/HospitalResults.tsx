@@ -1,46 +1,53 @@
+import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { Star, MapPin, Building, ShieldCheck } from "lucide-react";
+import { supabase } from "../lib/supabase";
 
-const resultsData = [
-    {
-        id: 1,
-        name: "Apollo Hospitals",
-        specialty: "Multi-Specialty",
-        rating: 4.7,
-        distance: "3.2 km",
-        tier: "Corporate",
-        confidence: 92,
-    },
-    {
-        id: 2,
-        name: "Tata Memorial Hospital",
-        specialty: "Oncology",
-        rating: 4.8,
-        distance: "8.5 km",
-        tier: "Trust",
-        confidence: 89,
-    },
-    {
-        id: 3,
-        name: "AIIMS Delhi",
-        specialty: "Super-Specialty",
-        rating: 4.6,
-        distance: "12.1 km",
-        tier: "Govt",
-        confidence: 86,
-    },
-    {
-        id: 4,
-        name: "Fortis Healthcare",
-        specialty: "Cardiology",
-        rating: 4.4,
-        distance: "5.7 km",
-        tier: "Corporate",
-        confidence: 84,
-    }
-];
+interface ResultData {
+    id: string;
+    name: string;
+    specialty: string;
+    rating: number;
+    distance: string;
+    tier: string;
+    confidence: number;
+}
 
 export default function HospitalResults() {
+    const [hospitals, setHospitals] = useState<ResultData[]>([]);
+    const [loading, setLoading] = useState(true);
+
+    useEffect(() => {
+        const fetchHospitals = async () => {
+            setLoading(true);
+            try {
+                const { data, error } = await supabase
+                    .from('hospitals')
+                    .select('*');
+
+                if (error) throw error;
+
+                const mapped: ResultData[] = (data as any[]).map((h) => ({
+                    id: h.id,
+                    name: h.name,
+                    specialty: "Network Provider",
+                    rating: (h.readiness_score / 20).toFixed(1) as any, // Mock rating from readiness
+                    distance: `${h.distance_from_user} km`,
+                    tier: h.readiness_score > 80 ? "Premium" : "Standard",
+                    confidence: h.readiness_score
+                }));
+
+                setHospitals(mapped);
+            } catch (error) {
+                console.error("Error fetching results:", error);
+            } finally {
+                setLoading(false);
+            }
+        };
+
+        fetchHospitals();
+    }, []);
+
     return (
         <div className="space-y-10 max-w-6xl mx-auto mb-24 animate-in slide-in-from-bottom-8 duration-700">
 
@@ -50,7 +57,11 @@ export default function HospitalResults() {
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                {resultsData.map((hospital) => (
+                {loading ? (
+                    <div className="col-span-2 text-center py-20 text-muted-foreground animate-pulse">
+                        Ranking network providers by AI confidence...
+                    </div>
+                ) : hospitals.map((hospital) => (
                     <div key={hospital.id} className="bg-card rounded-[24px] p-7 border border-white/[0.04] hover:border-primary/20 transition-all hover:-translate-y-1 shadow-2xl relative overflow-hidden group">
 
                         {/* Top Row */}

@@ -10,21 +10,58 @@ export function AIHealthNavigator() {
     ]);
     const [input, setInput] = useState("");
 
-    const handleSend = () => {
+    const [isTyping, setIsTyping] = useState(false);
+
+    const handleSend = async () => {
         if (!input.trim()) return;
-        setMessages(prev => [...prev, { role: 'user', text: input }]);
-
-        // Mock AI Reply Generation
-        setTimeout(() => {
-            const responseText = lang === 'hi'
-                ? "निकटतम अस्पताल की जाँच की जा रही है... सिटीकेयर जनरल अस्पताल में 3 आईसीयू बेड (ICU Beds) उपलब्ध हैं।"
-                : lang === 'mr' ? "जवळच्या रुग्णालयाची तपासणी करत आहे... सिटीकेअर जनरल हॉस्पिटलमध्ये 3 आयसीयू(ICU) बेड उपलब्ध आहेत."
-                    : "Checking nearest hospital... CityCare General Hospital has 3 ICU Beds available immediately.";
-
-            setMessages(prev => [...prev, { role: 'ai', text: responseText }]);
-        }, 1500);
-
+        const userMsg = input;
+        setMessages(prev => [...prev, { role: 'user', text: userMsg }]);
         setInput("");
+        setIsTyping(true);
+
+        try {
+            // Get current user for personalization
+            const { data: { user } } = await supabase.auth.getUser();
+            const userName = user?.user_metadata?.full_name || "there";
+
+            // Fetch the most ready hospital
+            const { data: hospData, error } = await supabase
+                .from('hospitals')
+                .select(`
+                    name, 
+                    readiness_score,
+                    hospital_resources(resource_type, available)
+                `)
+                .order('readiness_score', { ascending: false })
+                .limit(1)
+                .single();
+
+            if (error) throw error;
+
+            const topHosp = hospData;
+            const icuCount = topHosp.hospital_resources?.find((r: any) => r.resource_type === 'icu' || r.resource_type === 'beds')?.available || 0;
+            const oxygenCount = topHosp.hospital_resources?.find((r: any) => r.resource_type === 'oxygen')?.available || 0;
+
+            let responseText = "";
+            
+            if (lang === 'hi') {
+                responseText = `नमस्ते ${userName}, मैं आपकी सहायता कर रहा हूँ। वर्तमान में ${topHosp.name} सबसे अधिक तैयार है (${topHosp.readiness_score}% स्कोर)। वहाँ ${icuCount} आईसीयू बेड और ${oxygenCount} ऑक्सीजन सिलेंडर उपलब्ध हैं। क्या आप वहां जाने के लिए एम्बुलेंस चाहते हैं?`;
+            } else if (lang === 'mr') {
+                responseText = `नमस्कार ${userName}, मी तुम्हाला मदत करत आहे. सध्या ${topHosp.name} सर्वात जास्त तयार आहे (${topHosp.readiness_score}% स्कोर). तिथे ${icuCount} आयसीयू बेड आणि ${oxygenCount} ऑक्सिजन उपलब्ध आहेत. तुम्हाला तिथे जाण्यासाठी रुग्णवाहिका हवी आहे का?`;
+            } else {
+                responseText = `Hello ${userName}, I'm specialized in emergency triage. Right now, ${topHosp.name} is showing the highest readiness (${topHosp.readiness_score}%). They have ${icuCount} critical beds and ${oxygenCount} oxygen units available. Would you like me to share their emergency contact?`;
+            }
+
+            setTimeout(() => {
+                setMessages(prev => [...prev, { role: 'ai', text: responseText }]);
+                setIsTyping(false);
+            }, 1000);
+
+        } catch (error) {
+            console.error("AI Error:", error);
+            setMessages(prev => [...prev, { role: 'ai', text: "I'm having trouble connecting to our live network. Please check the dashboard for the latest updates." }]);
+            setIsTyping(false);
+        }
     };
 
     return (
@@ -63,6 +100,18 @@ export function AIHealthNavigator() {
                                 </div>
                             </div>
                         ))}
+                        {isTyping && (
+                            <div className="flex gap-3">
+                                <div className="w-8 h-8 rounded-full bg-primary/20 text-primary flex items-center justify-center">
+                                    <Bot className="w-4 h-4" />
+                                </div>
+                                <div className="bg-secondary/50 p-3 rounded-2xl flex gap-1 items-center">
+                                    <span className="w-1 h-1 bg-primary/50 rounded-full animate-bounce" />
+                                    <span className="w-1 h-1 bg-primary/50 rounded-full animate-bounce [animation-delay:0.2s]" />
+                                    <span className="w-1 h-1 bg-primary/50 rounded-full animate-bounce [animation-delay:0.4s]" />
+                                </div>
+                            </div>
+                        )}
                     </div>
 
                     {/* Input Area */}

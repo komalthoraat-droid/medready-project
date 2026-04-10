@@ -1,16 +1,81 @@
 import { useState } from "react";
-import { LogIn, UserPlus, ArrowRight, Activity, ShieldCheck, Mail, Lock, User } from "lucide-react";
-import { Link, useNavigate } from "react-router-dom";
+import { LogIn, UserPlus, Activity, ShieldCheck, Mail, Lock, User } from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import { supabase } from "../lib/supabase";
+import { toast } from "sonner";
 
 export default function Auth() {
     const [isLogin, setIsLogin] = useState(true);
+    const [email, setEmail] = useState("");
+    const [password, setPassword] = useState("");
+    const [fullName, setFullName] = useState("");
+    const [loading, setLoading] = useState(false);
+    const [verificationSent, setVerificationSent] = useState(false);
     const navigate = useNavigate();
 
-    const handleSubmit = (e: React.FormEvent) => {
+    const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
-        // Simulate auth success and redirect to dashboard
-        navigate("/");
+        setLoading(true);
+
+        try {
+            if (isLogin) {
+                const { data, error } = await supabase.auth.signInWithPassword({
+                    email,
+                    password,
+                });
+                if (error) throw error;
+                toast.success("Welcome back!");
+                navigate("/");
+            } else {
+                const { data, error } = await supabase.auth.signUp({
+                    email,
+                    password,
+                    options: {
+                        data: {
+                            full_name: fullName,
+                        },
+                    },
+                });
+                if (error) throw error;
+
+                if (data.session) {
+                    toast.success("Account created successfully!");
+                    navigate("/");
+                } else {
+                    setVerificationSent(true);
+                    toast.success("Verification email sent!");
+                }
+            }
+        } catch (error: any) {
+            toast.error(error.message || "An error occurred during authentication");
+        } finally {
+            setLoading(false);
+        }
     };
+
+    if (verificationSent) {
+        return (
+            <div className="min-h-[85vh] flex items-center justify-center py-12 px-4 relative overflow-hidden animate-in fade-in duration-700">
+                <div className="absolute top-1/3 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[600px] bg-[#00E5FF]/10 rounded-full blur-[120px] pointer-events-none" />
+                <div className="max-w-md w-full space-y-8 bg-card border border-white/[0.04] p-10 rounded-[32px] shadow-2xl relative z-10 text-center backdrop-blur-3xl">
+                    <div className="mx-auto w-16 h-16 rounded-[20px] bg-cyan-glow flex items-center justify-center mb-6 shadow-[0_0_30px_rgba(0,229,255,0.3)]">
+                        <Mail className="text-[#090A0C] w-8 h-8" />
+                    </div>
+                    <h2 className="text-[32px] font-black font-heading text-white tracking-tight">Check your email.</h2>
+                    <p className="mt-4 text-muted-foreground font-medium leading-relaxed">
+                        We've sent a verification link to <span className="text-white font-bold">{email}</span>. 
+                        Please confirm your email to activate your MedReady account.
+                    </p>
+                    <button
+                        onClick={() => { setVerificationSent(false); setIsLogin(true); }}
+                        className="mt-8 w-full py-4 text-[17px] font-extrabold rounded-full text-[#090A0C] bg-[#00E5FF] hover:bg-[#00E5FF]/90 transition-all shadow-[0_0_20px_rgba(0,229,255,0.25)]"
+                    >
+                        Back to Login
+                    </button>
+                </div>
+            </div>
+        );
+    }
 
     return (
         <div className="min-h-[85vh] flex items-center justify-center py-12 px-4 sm:px-6 lg:px-8 relative overflow-hidden animate-in fade-in duration-700">
@@ -36,7 +101,6 @@ export default function Auth() {
                 <form className="mt-8 space-y-6" onSubmit={handleSubmit}>
                     <div className="space-y-4">
 
-                        {/* Conditional Name Field for Register */}
                         {!isLogin && (
                             <div className="relative group">
                                 <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-muted-foreground group-focus-within:text-primary transition-colors">
@@ -47,6 +111,8 @@ export default function Auth() {
                                     required
                                     className="premium-input bg-[#161920] w-full pl-11 py-3 text-[15px]"
                                     placeholder="Full Name"
+                                    value={fullName}
+                                    onChange={(e) => setFullName(e.target.value)}
                                 />
                             </div>
                         )}
@@ -60,6 +126,8 @@ export default function Auth() {
                                 required
                                 className="premium-input bg-[#161920] w-full pl-11 py-3 text-[15px]"
                                 placeholder="Email Address"
+                                value={email}
+                                onChange={(e) => setEmail(e.target.value)}
                             />
                         </div>
 
@@ -70,10 +138,18 @@ export default function Auth() {
                             <input
                                 type="password"
                                 required
+                                minLength={6}
                                 className="premium-input bg-[#161920] w-full pl-11 py-3 text-[15px]"
-                                placeholder="Password"
+                                placeholder="Password (Min 6 characters)"
+                                value={password}
+                                onChange={(e) => setPassword(e.target.value)}
                             />
                         </div>
+                        {!isLogin && (
+                            <p className="text-[11px] text-muted-foreground px-2">
+                                * Password must be at least 6 characters long.
+                            </p>
+                        )}
                     </div>
 
                     {isLogin && (
@@ -89,9 +165,12 @@ export default function Auth() {
                     <div>
                         <button
                             type="submit"
-                            className="group relative w-full flex justify-center items-center py-4 px-4 border border-transparent text-[17px] font-extrabold rounded-full text-[#090A0C] bg-[#00E5FF] hover:bg-[#00E5FF]/90 transition-all shadow-[0_0_20px_rgba(0,229,255,0.25)] gap-2"
+                            disabled={loading}
+                            className="group relative w-full flex justify-center items-center py-4 px-4 border border-transparent text-[17px] font-extrabold rounded-full text-[#090A0C] bg-[#00E5FF] hover:bg-[#00E5FF]/90 transition-all shadow-[0_0_20px_rgba(0,229,255,0.25)] gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
                         >
-                            {isLogin ? (
+                            {loading ? (
+                                <span className="animate-spin h-5 w-5 border-2 border-[#090A0C] border-t-transparent rounded-full" />
+                            ) : isLogin ? (
                                 <><LogIn className="w-5 h-5" /> Sign In</>
                             ) : (
                                 <><UserPlus className="w-5 h-5" /> Create Account</>
