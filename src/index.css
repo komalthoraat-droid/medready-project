@@ -1,0 +1,66 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Outfit:wght@500;700;800&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    @apply bg-background text-foreground font-sans antialiased selection:bg-primary/30;
+  }
+}
+
+@layer components {
+  /* Ultra-Premium Glass Cards mapping to AI UI */
+  .premium-card {
+    @apply bg-card rounded-2xl border border-white/[0.04] shadow-[0_4px_24px_rgba(0,0,0,0.4)];
+  }
+
+  .premium-card-inner {
+    @apply bg-secondaryCard rounded-xl border border-white/[0.02];
+  }
+
+  .text-cyan-glow {
+    @apply text-primary drop-shadow-[0_0_8px_rgba(0,229,255,0.4)];
+  }
+  
+  .bg-cyan-glow {
+    @apply bg-primary shadow-[0_0_15px_rgba(0,229,255,0.3)];
+  }
+
+  /* Specific Badge Utilities matching UI reference */
+  .badge-success {
+    @apply bg-[#032418] border border-[#044D30] text-[#00E676] px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider;
+  }
+  .badge-destructive {
+    @apply bg-[#2A060C] border border-[#5E0C1B] text-[#FF3366] px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider;
+  }
+  .badge-warning {
+    @apply bg-[#261E01] border border-[#523F01] text-[#FFB020] px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider;
+  }
+
+  .pill-outline {
+    @apply bg-transparent border border-white/10 text-muted-foreground px-3 py-1 rounded-full text-xs font-bold transition-colors hover:border-primary/50;
+  }
+
+  /* Form Elements */
+  .premium-input {
+    @apply w-full bg-[#161920] border border-white/5 text-foreground py-3 px-4 rounded-xl focus:outline-none focus:border-primary/50 transition-colors shadow-inner;
+  }
+}
+
+/* Base scrollbar hide */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #1E2329;
+  border-radius: 10px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #2D353F;
+}
