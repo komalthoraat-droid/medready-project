@@ -96,10 +96,5 @@ src/
 
 ---
 
-## 📄 License
-
-MIT — Free to use, fork, and build upon.
-
----
 
 *Built for India's Tier 2 & Tier 3 cities — empowering patients and families with transparent, AI-assisted healthcare decision-making.*
